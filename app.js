@@ -131,7 +131,7 @@
   }
 
   // ---------- quiz ----------
-  function quiz({ mode, list, timer }) {
+  function quiz({ mode, list, timer, repeatList = list }) {
     const isExam = mode === 'exam';
     const state = { i: 0, results: [], started: Date.now() };
     let tick = null, answered = false, order = [], qStart = 0;
@@ -236,7 +236,7 @@
         saveMistakes(mset);
       }
       if (!res.length) { location.hash = ''; home(); return; }
-      results({ mode, list, res, early, total: (Date.now() - state.started) / 1000 });
+      results({ mode, list, repeatList, res, early, total: (Date.now() - state.started) / 1000 });
     }
 
     cleanup = stop;
@@ -251,7 +251,7 @@
     if (p > 50) return { pass: true, text: 'Зачтено · удовлетворительно' };
     return { pass: false, text: 'Не зачтено' };
   }
-  function results({ mode, list, res, early, total }) {
+  function results({ mode, list, repeatList, res, early, total }) {
     const isExam = mode === 'exam';
     const right = res.filter(r => r.ok).length;
     const asked = res.length;
@@ -271,7 +271,8 @@
           <div><b>${Math.round(total)} с</b><span>всего · ${(total / Math.max(1, asked)).toFixed(1)} с на вопрос</span></div>
         </div>
         <div class="row" style="justify-content:center">
-          <button class="btn" id="again">Ещё раз</button>
+          ${isExam ? '' : `<button class="btn" id="repeat-set">Повторить этот набор (${repeatList.length})</button>`}
+          <button class="btn ${isExam ? '' : 'ghost'}" id="again">${isExam ? 'Ещё раз' : 'Новый набор'}</button>
           ${wrong.length ? '<button class="btn ghost" id="redo">Повторить ошибки</button>' : ''}
           <button class="btn ghost" data-go="home">На главную</button>
         </div>
@@ -285,8 +286,15 @@
       const target = '#/' + mode;
       if (location.hash === target) setup(mode); else location.hash = target;
     };
+    const repeatSet = document.getElementById('repeat-set');
+    if (repeatSet) repeatSet.onclick = () => quiz({ mode, list: shuffle(repeatList), timer: false });
     const redo = document.getElementById('redo');
-    if (redo) redo.onclick = () => quiz({ mode: 'train', list: shuffle(wrong.map(r => byId.get(r.id))), timer: false });
+    if (redo) redo.onclick = () => quiz({
+      mode: 'train',
+      list: shuffle(wrong.map(r => byId.get(r.id))),
+      timer: false,
+      repeatList: isExam ? undefined : repeatList
+    });
   }
 
   // ---------- browse ----------
