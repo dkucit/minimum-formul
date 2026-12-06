@@ -13,6 +13,10 @@
   };
   const mistakes = () => new Set(store.get('mf_mistakes', []));
   const saveMistakes = s => store.set('mf_mistakes', [...s]);
+  function learned() {
+    const saved = store.get('mf_learned', []);
+    return new Set(Array.isArray(saved) ? saved.filter(id => byId.has(id)) : []);
+  }
 
   // ---------- theme ----------
   const root = document.documentElement;
@@ -31,6 +35,9 @@
   const imgSrc = q => `img/${q.img}.png`;
   const formula = (q, extra = '') => `<div class="formula" data-zoom="${q.img}" ${extra}><img src="${imgSrc(q)}" alt="Формула к вопросу ${q.id}" loading="lazy"></div>`;
   const pct = (a, b) => b ? Math.round(a / b * 1000) / 10 : 0;
+  const progress = count => `
+    <div class="qhead"><span>Выучено ${count} из ${Q.length}</span><span>${pct(count, Q.length)}%</span></div>
+    <div class="bar" role="progressbar" aria-label="Выучено формул" aria-valuemin="0" aria-valuemax="${Q.length}" aria-valuenow="${count}"><i style="width:${pct(count, Q.length)}%"></i></div>`;
   const plural = (n, one, few, many) => { const m10 = n % 10, m100 = n % 100; return m10 === 1 && m100 !== 11 ? one : m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14) ? few : many; };
   let cleanup = null; // per-screen teardown (timers, key handlers)
   function screen(html) {
@@ -66,69 +73,157 @@
       <section class="hero">
         <h1>Тренажёр <em>«Минимум формул»</em></h1>
         <p>Узнайте вещество по структурной формуле. ${Q.length} ${plural(Q.length, 'вопрос', 'вопроса', 'вопросов')} из старой DOS-программы тестирования — теперь с телефона, планшета или компьютера.</p>
+        ${progress(learned().size)}
         <div class="stats">
-          <div class="stat"><b>${Q.length}</b><span>формул в базе</span></div>
           <div class="stat"><b>${m}</b><span>${plural(m, 'ошибка', 'ошибки', 'ошибок')} на повторение</span></div>
           <div class="stat"><b>${best == null ? '—' : best + '%'}</b><span>лучший экзамен</span></div>
         </div>
       </section>
       <section class="modes">
-        <button class="mode" data-go="train"><div class="ic">✎</div><h3>Тренировка</h3><p>Ответ проверяется сразу, показывается правильный вариант. Ошибки сохраняются для повторения.</p></button>
+        <button class="mode" data-go="train"><div class="ic">✎</div><h3>Заучивание</h3><p>Вспомните название, откройте ответ и отметьте, что запомнили.</p></button>
         <button class="mode" data-go="exam"><div class="ic">⏱</div><h3>Экзамен</h3><p>Как в программе: случайные вопросы, ${PER_Q_SECONDS} секунд на ответ, итог и зачёт в конце.</p></button>
         <button class="mode" data-go="browse"><div class="ic">⌗</div><h3>Все формулы</h3><p>Каталог с поиском и правильными ответами. Можно скрыть ответы и учить как карточки.</p></button>
       </section>`);
   }
 
-  // ---------- setup screen (shared by train/exam) ----------
-  function setup(mode) {
-    const isExam = mode === 'exam';
+  // ---------- flashcards ----------
+  function studySetup() {
+    const known = learned();
     const mset = mistakes();
-    const counts = isExam ? [10, 20, 30, 50, 'all'] : [20, 50, 100, 'all'];
-    let count = isExam ? 10 : 20, source = 'all', timer = true;
+    const sources = [
+      { label: 'Не выученные', cards: Q.filter(q => !known.has(q.id)) },
+      { label: 'Все формулы', cards: Q },
+      { label: 'На повторение', cards: Q.filter(q => mset.has(q.id)) }
+    ];
+    let source = sources[0].cards.length ? 0 : 1;
+    let count = 20;
     const render = () => {
-      const pool = source === 'mist' ? mset.size : Q.length;
+      const { cards } = sources[source];
       screen(`
         <div class="panel">
-          <h2>${isExam ? 'Экзамен' : 'Тренировка'}</h2>
-          <p class="sub">${isExam ? 'Правильность ответов покажем только в конце.' : 'После каждого ответа — проверка и правильный вариант.'}</p>
-          ${isExam ? '' : `
-          <div class="label">Какие вопросы</div>
+          <h2>Заучивание</h2>
+          ${progress(known.size)}
+          <div class="label">Какие карточки</div>
           <div class="chips">
-            <button class="chip" data-src="all" aria-pressed="${source === 'all'}">Все формулы</button>
-            <button class="chip" data-src="mist" aria-pressed="${source === 'mist'}" ${mset.size ? '' : 'disabled'}>Мои ошибки (${mset.size})</button>
-          </div>`}
+            ${sources.map((item, i) => `<button class="chip" data-src="${i}" aria-pressed="${source === i}" ${item.cards.length ? '' : 'disabled'}>${item.label} (${item.cards.length})</button>`).join('')}
+          </div>
+          <div class="label">Количество карточек</div>
+          <div class="chips">${[20, 50, 100, 'all'].map(c => `<button class="chip" data-count="${c}" aria-pressed="${count === c}">${c === 'all' ? 'Все (' + cards.length + ')' : c}</button>`).join('')}</div>
+          <div class="row">
+            <button class="btn" id="start" ${cards.length ? '' : 'disabled'}>Начать</button>
+            <button class="btn ghost" data-go="home">Назад</button>
+          </div>
+        </div>`);
+      app.querySelectorAll('[data-src]').forEach(b => b.onclick = () => { source = +b.dataset.src; render(); });
+      app.querySelectorAll('[data-count]').forEach(b => b.onclick = () => { count = b.dataset.count === 'all' ? 'all' : +b.dataset.count; render(); });
+      document.getElementById('start').onclick = () => study(shuffle(cards).slice(0, count === 'all' ? cards.length : count));
+    };
+    render();
+  }
+
+  function study(list) {
+    let index = 0;
+    const repeat = [];
+
+    function show(focus) {
+      const q = list[index];
+      screen(`
+        ${progress(learned().size)}
+        <div class="card">
+          <p class="muted">Карточка ${index + 1} из ${list.length}</p>
+          <p class="qtext">${esc(q.q)}</p>
+          ${formula(q)}
+          <button class="btn" id="reveal">Показать ответ</button>
+          <div id="study-answer" hidden>
+            <p class="feedback ok" id="correct-answer" tabindex="-1">${esc(q.a[q.c])}</p>
+            <div class="row">
+              <button class="btn" id="remember">Запомнил</button>
+              <button class="btn ghost" id="repeat">Повторить</button>
+            </div>
+          </div>
+          <div class="row"><button class="btn ghost" id="quit">Завершить</button></div>
+        </div>`);
+      const reveal = document.getElementById('reveal');
+      reveal.onclick = () => {
+        reveal.hidden = true;
+        document.getElementById('study-answer').hidden = false;
+        document.getElementById('correct-answer').focus();
+      };
+      document.getElementById('remember').onclick = () => mark(true);
+      document.getElementById('repeat').onclick = () => mark(false);
+      document.getElementById('quit').onclick = finish;
+      if (focus) reveal.focus({ preventScroll: true });
+
+      function mark(remembered) {
+        const known = learned();
+        const mset = mistakes();
+        if (remembered) {
+          known.add(q.id);
+          mset.delete(q.id);
+        } else {
+          known.delete(q.id);
+          mset.add(q.id);
+          repeat.push(q);
+        }
+        store.set('mf_learned', [...known]);
+        saveMistakes(mset);
+        index++;
+        if (index < list.length) show(true); else finish();
+      }
+    }
+
+    function finish() {
+      screen(`
+        <div class="panel">
+          <h2>Заучивание завершено</h2>
+          <p class="sub">Просмотрено карточек: ${index} из ${list.length}. На повторение: ${repeat.length}.</p>
+          ${progress(learned().size)}
+          <div class="row">
+            ${repeat.length ? '<button class="btn" id="repeat">Повторить карточки</button>' : ''}
+            <button class="btn ${repeat.length ? 'ghost' : ''}" id="again">Выбрать карточки</button>
+            <button class="btn ghost" data-go="home">На главную</button>
+          </div>
+        </div>`);
+      document.getElementById('again').onclick = studySetup;
+      const redo = document.getElementById('repeat');
+      if (redo) redo.onclick = () => study(shuffle(repeat));
+      (redo || document.getElementById('again')).focus({ preventScroll: true });
+    }
+
+    show(true);
+  }
+
+  // ---------- exam ----------
+  function examSetup() {
+    let count = 10, timer = true;
+    const render = () => {
+      screen(`
+        <div class="panel">
+          <h2>Экзамен</h2>
+          <p class="sub">Правильность ответов покажем только в конце.</p>
           <div class="label">Количество вопросов</div>
-          <div class="chips">${counts.map(c => `<button class="chip" data-count="${c}" aria-pressed="${count === c}">${c === 'all' ? 'Все (' + pool + ')' : c}</button>`).join('')}</div>
-          ${isExam ? `<label class="switch"><input type="checkbox" id="tmr" ${timer ? 'checked' : ''}> Ограничение ${PER_Q_SECONDS} с на вопрос</label>` : ''}
+          <div class="chips">${[10, 20, 30, 50, 'all'].map(c => `<button class="chip" data-count="${c}" aria-pressed="${count === c}">${c === 'all' ? 'Все (' + Q.length + ')' : c}</button>`).join('')}</div>
+          <label class="switch"><input type="checkbox" id="tmr" ${timer ? 'checked' : ''}> Ограничение ${PER_Q_SECONDS} с на вопрос</label>
           <div class="row">
             <button class="btn" id="start">Начать</button>
             <button class="btn ghost" data-go="home">Назад</button>
           </div>
         </div>`);
-      app.querySelectorAll('[data-src]').forEach(b => b.onclick = () => { source = b.dataset.src; render(); });
       app.querySelectorAll('[data-count]').forEach(b => b.onclick = () => { count = b.dataset.count === 'all' ? 'all' : +b.dataset.count; render(); });
-      const t = document.getElementById('tmr'); if (t) t.onchange = () => { timer = t.checked; };
-      document.getElementById('start').onclick = () => {
-        let pool = source === 'mist' ? Q.filter(q => mset.has(q.id)) : Q;
-        pool = shuffle(pool);
-        if (count !== 'all') pool = pool.slice(0, count);
-        quiz({ mode, list: pool, timer: isExam && timer });
-      };
+      document.getElementById('tmr').onchange = e => { timer = e.target.checked; };
+      document.getElementById('start').onclick = () => exam(shuffle(Q).slice(0, count === 'all' ? Q.length : count), timer);
     };
     render();
   }
 
-  // ---------- quiz ----------
-  function quiz({ mode, list, timer }) {
-    const isExam = mode === 'exam';
+  function exam(list, timer) {
     const state = { i: 0, results: [], started: Date.now() };
-    const mset = mistakes();
     let tick = null, answered = false, order = [], qStart = 0;
 
     const keyHandler = e => {
       if (document.querySelector('.zoom')) return;
       const n = LETTERS.indexOf(e.key);
-      if (n >= 0 && (!answered || isExam)) { const b = app.querySelector(`.ans[data-i="${n}"]`); if (b) b.click(); }
+      if (n >= 0) { const b = app.querySelector(`.ans[data-i="${n}"]`); if (b) b.click(); }
       else if ((e.key === 'Enter' || e.key === ' ') && answered) { e.preventDefault(); const nx = document.getElementById('next'); if (nx) nx.click(); }
     };
     document.addEventListener('keydown', keyHandler);
@@ -144,17 +239,16 @@
       app.innerHTML = `<div class="fade">
         <div class="qhead">
           <span>Вопрос ${state.i + 1} <span class="muted">из ${list.length}</span></span>
-          ${timer ? `<span class="timer" id="tm">${left} с</span>` : `<span class="muted">${isExam ? '' : 'Верно: ' + state.results.filter(r => r.ok).length}</span>`}
+          ${timer ? `<span class="timer" id="tm">${left} с</span>` : ''}
         </div>
         <div class="bar"><i style="width:${state.i / list.length * 100}%"></i></div>
         <div class="card">
           <p class="qtext">${esc(q.q)}</p>
           ${formula(q)}
           <div class="answers">${order.map((k, n) => `<button class="ans" data-i="${n}" data-k="${k}"><span class="k">${n + 1}</span><span>${esc(q.a[k])}</span></button>`).join('')}</div>
-          <div class="feedback" id="fb" aria-live="polite"></div>
           <div class="actions">
             <button class="btn ghost" id="quit">Завершить</button>
-            <button class="btn" id="next" ${isExam ? 'disabled' : 'hidden'}>${state.i + 1 < list.length ? 'Дальше →' : 'Результат'}</button>
+            <button class="btn" id="next" disabled>${state.i + 1 < list.length ? 'Дальше →' : 'Результат'}</button>
           </div>
           <div class="hint">Клавиши 1–5 — выбрать ответ, Enter — дальше. Нажмите на формулу, чтобы увеличить.</div>
         </div></div>`;
@@ -175,29 +269,10 @@
       const q = list[state.i];
       const ok = k === q.c;
       const r = { id: q.id, chosen: k, ok, timeout, time: (Date.now() - qStart) / 1000 };
-      if (isExam) {
-        // allow changing the answer until "Дальше"
-        state.results[state.i] = r;
-        app.querySelectorAll('.ans').forEach(b => b.classList.toggle('sel', b === btn));
-        answered = true;
-        document.getElementById('next').disabled = false;
-        return;
-      }
-      if (answered) return;
-      answered = true;
       state.results[state.i] = r;
-      app.querySelectorAll('.ans').forEach(b => {
-        b.disabled = true;
-        const bk = +b.dataset.k;
-        if (bk === q.c) b.classList.add('ok');
-        else if (b === btn) b.classList.add('bad');
-      });
-      const fb = document.getElementById('fb');
-      fb.className = 'feedback ' + (ok ? 'ok' : 'bad');
-      fb.textContent = ok ? 'Верно!' : 'Неверно. Правильный ответ: ' + q.a[q.c];
-      if (ok) mset.delete(q.id); else mset.add(q.id);
-      saveMistakes(mset);
-      const nx = document.getElementById('next'); nx.hidden = false; nx.focus({ preventScroll: true });
+      app.querySelectorAll('.ans').forEach(b => b.classList.toggle('sel', b === btn));
+      answered = true;
+      document.getElementById('next').disabled = false;
     }
 
     function next() {
@@ -209,13 +284,11 @@
     function finish(early) {
       stop();
       const res = state.results.filter(Boolean);
-      if (isExam) {
-        // exam mistakes also go to the repetition list
-        res.forEach(r => r.ok ? mset.delete(r.id) : mset.add(r.id));
-        saveMistakes(mset);
-      }
+      const mset = mistakes();
+      res.forEach(r => r.ok ? mset.delete(r.id) : mset.add(r.id));
+      saveMistakes(mset);
       if (!res.length) { location.hash = ''; home(); return; }
-      results({ mode, list, res, early, total: (Date.now() - state.started) / 1000 });
+      results({ list, res, early, total: (Date.now() - state.started) / 1000 });
     }
 
     cleanup = stop;
@@ -230,22 +303,21 @@
     if (p > 50) return { pass: true, text: 'Зачтено · удовлетворительно' };
     return { pass: false, text: 'Не зачтено' };
   }
-  function results({ mode, list, res, early, total }) {
-    const isExam = mode === 'exam';
+  function results({ list, res, early, total }) {
     const right = res.filter(r => r.ok).length;
     const asked = res.length;
-    const p = pct(right, isExam ? list.length : asked);
+    const p = pct(right, list.length);
     const g = grade(p);
-    if (isExam && !early) { const best = store.get('mf_best', null); if (best == null || p > best) store.set('mf_best', p); }
+    if (!early) { const best = store.get('mf_best', null); if (best == null || p > best) store.set('mf_best', p); }
     const wrong = res.filter(r => !r.ok);
     screen(`
       <div class="card result">
         <div class="ring" style="--p:${p}"><div>${p}%</div></div>
-        ${isExam ? `<div class="verdict ${g.pass ? 'pass' : 'fail'}">${g.text}</div>` : '<h2 style="margin:6px 0 0">Тренировка завершена</h2>'}
+        <div class="verdict ${g.pass ? 'pass' : 'fail'}">${g.text}</div>
         <div class="kv">
-          <div><b>${right} / ${isExam ? list.length : asked}</b><span>правильных ответов</span></div>
+          <div><b>${right} / ${list.length}</b><span>правильных ответов</span></div>
           <div><b>${asked}</b><span>было задано${early ? ' (досрочно)' : ''}</span></div>
-          ${isExam ? `<div><b>${res.filter(r => r.timeout).length}</b><span>просрочено время</span></div>` : ''}
+          <div><b>${res.filter(r => r.timeout).length}</b><span>просрочено время</span></div>
           <div><b>${Math.round(total)} с</b><span>всего · ${(total / Math.max(1, asked)).toFixed(1)} с на вопрос</span></div>
         </div>
         <div class="row" style="justify-content:center">
@@ -259,9 +331,9 @@
           <div class="right">✓ ${esc(q.a[q.c])}</div>
           <div class="you">${r.chosen >= 0 ? '✗ Ваш ответ: ' + esc(q.a[r.chosen]) : '✗ Нет ответа (время вышло)'}</div></div></div>`; }).join('')}
       </div></section>` : ''}`);
-    document.getElementById('again').onclick = () => setup(mode);
+    document.getElementById('again').onclick = examSetup;
     const redo = document.getElementById('redo');
-    if (redo) redo.onclick = () => quiz({ mode: 'train', list: shuffle(wrong.map(r => byId.get(r.id))), timer: false });
+    if (redo) redo.onclick = () => study(shuffle(wrong.map(r => byId.get(r.id))));
   }
 
   // ---------- browse ----------
@@ -293,8 +365,8 @@
   // ---------- router ----------
   function route() {
     const h = location.hash.replace(/^#\/?/, '');
-    if (h === 'train') setup('train');
-    else if (h === 'exam') setup('exam');
+    if (h === 'train') studySetup();
+    else if (h === 'exam') examSetup();
     else if (h === 'browse') browse();
     else home();
   }
