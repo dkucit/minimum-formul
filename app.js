@@ -1,21 +1,41 @@
 (function () {
   'use strict';
-  const Q = window.QUESTIONS || [];
+  const formulas = window.QUESTIONS || [];
   const app = document.getElementById('app');
-  const byId = new Map(Q.map(q => [q.id, q]));
   const LETTERS = ['1', '2', '3', '4', '5'];
   const PER_Q_SECONDS = 30;
+  const subjects = {
+    biochemistry: {
+      title: 'Биохимия',
+      description: 'Тесты КГМУ для стоматологов. Совпадающие задания объединены. Ответы и пояснения составлены для тренажёра без официального ключа.',
+      questions: window.BIOCHEMISTRY_QUESTIONS
+    },
+    physiology: {
+      title: 'Физиология',
+      description: 'Учебные тесты по нормальной физиологии, включая темы курса для стоматологов.',
+      questions: window.PHYSIOLOGY_QUESTIONS || []
+    }
+  };
+  let subject = '';
+  let Q = formulas;
+  let byId = new Map();
+  const subjectRoute = (mode = '') => [subject, mode].filter(Boolean).join('/') || 'home';
 
   // ---------- storage (per-device conveniences, safe if unavailable) ----------
   const store = {
     get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
     set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
   };
-  const mistakes = () => new Set(store.get('mf_mistakes', []));
-  const saveMistakes = s => store.set('mf_mistakes', [...s]);
+  const studyKey = key => subject ? `mf_${subject}_${key}` : `mf_${key}`;
+  function savedIds(key) {
+    const saved = store.get(studyKey(key), []);
+    const ids = new Set(Array.isArray(saved) ? saved : []);
+    return new Set(Q.filter(q => ids.has(q.id) || q.aliases?.some(id => ids.has(id))).map(q => q.id));
+  }
+  const mistakes = () => savedIds('mistakes');
+  const saveMistakes = s => store.set(studyKey('mistakes'), [...s]);
   function learned() {
-    const saved = store.get('mf_learned', []);
-    return new Set(Array.isArray(saved) ? saved.filter(id => byId.has(id)) : []);
+    return savedIds('learned');
   }
 
   // ---------- theme ----------
@@ -27,17 +47,21 @@
     root.dataset.theme = dark ? 'light' : 'dark';
     store.set('mf_theme', root.dataset.theme);
   });
-  document.getElementById('qcount').textContent = Q.length;
+  document.getElementById('qcount').textContent = formulas.length;
 
   // ---------- helpers ----------
   const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const shuffle = a => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.random() * (i + 1) | 0; [a[i], a[j]] = [a[j], a[i]]; } return a; };
-  const imgSrc = q => `img/${q.img}.png`;
-  const formula = (q, extra = '') => `<div class="formula" data-zoom="${q.img}" ${extra}><img src="${imgSrc(q)}" alt="Формула к вопросу ${q.id}" loading="lazy"></div>`;
+  function formula(q) {
+    if (!q.img && !q.diagram) return '';
+    const src = q.diagram ? `img/exam/${q.diagram}.jpg` : `img/${q.img}.png`;
+    const alt = q.diagram ? 'Схема из методички' : 'Формула к вопросу ' + q.id;
+    return `<button type="button" class="formula" data-zoom="${src}" aria-label="Увеличить изображение"><img src="${src}" alt="${alt}" loading="lazy"></button>`;
+  }
   const pct = (a, b) => b ? Math.round(a / b * 1000) / 10 : 0;
   const progress = count => `
     <div class="qhead"><span>Выучено ${count} из ${Q.length}</span><span>${pct(count, Q.length)}%</span></div>
-    <div class="bar" role="progressbar" aria-label="Выучено формул" aria-valuemin="0" aria-valuemax="${Q.length}" aria-valuenow="${count}"><i style="width:${pct(count, Q.length)}%"></i></div>`;
+    <div class="bar" role="progressbar" aria-label="${subject ? 'Выучено вопросов' : 'Выучено формул'}" aria-valuemin="0" aria-valuemax="${Q.length}" aria-valuenow="${count}"><i style="width:${pct(count, Q.length)}%"></i></div>`;
   const plural = (n, one, few, many) => { const m10 = n % 10, m100 = n % 100; return m10 === 1 && m100 !== 11 ? one : m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14) ? few : many; };
   let cleanup = null; // per-screen teardown (timers, key handlers)
   function screen(html) {
@@ -52,7 +76,7 @@
     if (z && !z.closest('.zoom')) {
       const ov = document.createElement('div');
       ov.className = 'zoom';
-      ov.innerHTML = `<div class="formula"><img src="img/${z.dataset.zoom}.png" alt="Формула крупно"></div>`;
+      ov.innerHTML = `<div class="formula"><img src="${esc(z.dataset.zoom)}" alt="Изображение крупно"></div>`;
       ov.addEventListener('click', () => ov.remove());
       document.body.appendChild(ov);
       return;
@@ -83,7 +107,41 @@
         <button class="mode" data-go="train"><div class="ic">✎</div><h3>Заучивание</h3><p>Выберите ответ и сразу узнайте, верен ли он. Ошибки сохраняются для повторения.</p></button>
         <button class="mode" data-go="exam"><div class="ic">⏱</div><h3>Экзамен</h3><p>Как в программе: случайные вопросы, ${PER_Q_SECONDS} секунд на ответ, итог и зачёт в конце.</p></button>
         <button class="mode" data-go="browse"><div class="ic">⌗</div><h3>Все формулы</h3><p>Каталог с поиском и правильными ответами. Можно скрыть ответы и учить как карточки.</p></button>
+      </section>
+      <section class="prep" aria-labelledby="prep-title">
+        <h2 id="prep-title">Подготовка к экзаменам</h2>
+        <div class="modes">
+          <button class="mode" data-go="biochemistry"><h3>Биохимия</h3><p>Тесты по сборникам КГМУ для стоматологов.</p></button>
+          <button class="mode" data-go="physiology"><h3>Физиология</h3><p>Тесты по темам нормальной физиологии.</p></button>
+        </div>
       </section>`);
+  }
+
+  // ---------- exam preparation ----------
+  function preparation() {
+    const { title, description } = subjects[subject];
+    const pending = subjects[subject].questions.filter(q => q.c === null);
+    screen(`
+      <section class="hero">
+        <h1>${title}</h1>
+        <p>${description} Всего заданий — ${Q.length + pending.length}.${pending.length ? ' С проверкой ответа — ' + Q.length + '.' : ''}</p>
+        ${progress(learned().size)}
+      </section>
+      <section class="modes" aria-label="Режимы подготовки">
+        <button class="mode" data-go="${subject}/train"><h3>Заучивание</h3><p>Объяснение после каждого ответа. Ошибки сохраняются для повторения.</p></button>
+        <button class="mode" data-go="${subject}/exam"><h3>Пробный экзамен</h3><p>Случайные вопросы. Результат и разбор ошибок в конце.</p></button>
+      </section>
+      ${pending.length ? `<details class="panel">
+        <summary>Задания без однозначного ключа (${pending.length})</summary>
+        <p>Выберите вариант и откройте пояснение. Эти задания не влияют на результат экзамена.</p>
+        ${pending.map(q => `<section class="card">
+          <p class="qtext">${esc(q.q)}</p>${formula(q)}
+          ${q.a.map(answer => `<label class="switch"><input type="radio" name="review-${q.id}">${esc(answer)}</label>`).join('')}
+          <details class="explanation"><summary>Пояснение</summary>${esc(q.explanation)}</details>
+          <small>${esc(q.source)}</small>
+        </section>`).join('')}
+      </details>` : ''}
+      <div class="row"><button class="btn ghost" data-go="home">На главную</button></div>`);
   }
 
   // ---------- quiz setup ----------
@@ -93,45 +151,64 @@
     const mset = mistakes();
     const sources = [
       { label: 'Не выученные', questions: Q.filter(q => !known.has(q.id)) },
-      { label: 'Все формулы', questions: Q },
+      { label: subject ? 'Все вопросы' : 'Все формулы', questions: Q },
       { label: 'На повторение', questions: Q.filter(q => mset.has(q.id)) }
     ];
     let source = isExam || !sources[0].questions.length ? 1 : 0;
-    let count = isExam ? 10 : 20, timer = true;
-    const counts = isExam ? [10, 20, 30, 50, 'all'] : [20, 50, 100, 'all'];
+    let count = isExam ? 10 : 20, timer = true, topic = '', edition = '';
+    const counts = subject ? [10, 20, 30, 'all'] : isExam ? [10, 20, 30, 50, 'all'] : [20, 50, 100, 'all'];
+    const editions = subject === 'biochemistry' && !isExam ? ['2012', '2011', '2009'] : [];
     const render = () => {
-      const { questions } = sources[source];
+      const byEdition = q => !edition || q.editions[edition];
+      const topics = [...new Set(Q.filter(byEdition).map(q => q.topic).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'ru'));
+      if (topic && !topics.includes(topic)) topic = '';
+      const pools = sources.map(item => item.questions.filter(q => byEdition(q) && (!topic || q.topic === topic)));
+      if (!pools[source].length) source = 1;
+      const questions = pools[source];
       screen(`
         <div class="panel">
-          <h2>${isExam ? 'Экзамен' : 'Заучивание'}</h2>
+          <h2>${subject ? subjects[subject].title + ' · ' : ''}${isExam ? (subject ? 'Пробный экзамен' : 'Экзамен') : 'Заучивание'}</h2>
           ${isExam ? '<p class="sub">Правильность ответов покажем только в конце.</p>' : `
             ${progress(known.size)}
             <div class="label">Какие вопросы</div>
             <div class="chips">
-              ${sources.map((item, i) => `<button class="chip" data-src="${i}" aria-pressed="${source === i}" ${item.questions.length ? '' : 'disabled'}>${item.label} (${item.questions.length})</button>`).join('')}
+              ${sources.map((item, i) => `<button class="chip" data-src="${i}" aria-pressed="${source === i}" ${pools[i].length ? '' : 'disabled'}>${item.label} (${pools[i].length})</button>`).join('')}
             </div>`}
+          ${editions.length ? `<label class="prep-field">Порядок вопросов<select class="search" id="quiz-edition">
+            <option value="">Случайный</option>${editions.map(year => `<option value="${year}" ${year === edition ? 'selected' : ''}>По сборнику КГМУ ${year} года</option>`).join('')}
+          </select></label>` : ''}
+          ${topics.length ? `<label class="prep-field">Тема<select class="search" id="quiz-topic">
+            <option value="">Все темы</option>${topics.map(item => `<option ${item === topic ? 'selected' : ''}>${esc(item)}</option>`).join('')}
+          </select></label>` : ''}
           <div class="label">Количество вопросов</div>
-          <div class="chips">${counts.map(c => `<button class="chip" data-count="${c}" aria-pressed="${count === c}">${c === 'all' ? 'Все (' + questions.length + ')' : c}</button>`).join('')}</div>
+          <div class="chips">${counts.filter(c => !subject || c === 'all' || c <= questions.length).map(c => `<button class="chip" data-count="${c}" aria-pressed="${count === c || (c === 'all' && subject && count > questions.length)}">${c === 'all' ? 'Все (' + questions.length + ')' : c}</button>`).join('')}</div>
           ${isExam ? `<label class="switch"><input type="checkbox" id="tmr" ${timer ? 'checked' : ''}> Ограничение ${PER_Q_SECONDS} с на вопрос</label>` : ''}
           <div class="row">
             <button class="btn" id="start" ${questions.length ? '' : 'disabled'}>Начать</button>
-            <button class="btn ghost" data-go="home">Назад</button>
+            <button class="btn ghost" data-go="${subjectRoute()}">Назад</button>
           </div>
         </div>`);
       app.querySelectorAll('[data-src]').forEach(b => b.onclick = () => { source = +b.dataset.src; render(); });
       app.querySelectorAll('[data-count]').forEach(b => b.onclick = () => { count = b.dataset.count === 'all' ? 'all' : +b.dataset.count; render(); });
       const t = document.getElementById('tmr');
       if (t) t.onchange = () => { timer = t.checked; };
+      const editionSelect = document.getElementById('quiz-edition');
+      if (editionSelect) editionSelect.onchange = () => { edition = editionSelect.value; render(); document.getElementById('quiz-edition').focus(); };
+      const topicSelect = document.getElementById('quiz-topic');
+      if (topicSelect) topicSelect.onchange = () => { topic = topicSelect.value; render(); document.getElementById('quiz-topic').focus(); };
       document.getElementById('start').onclick = () => {
-        const list = shuffle(questions).slice(0, count === 'all' ? questions.length : count);
-        quiz({ mode, list, timer: isExam && timer });
+        const ordered = edition
+          ? questions.slice().sort((a, b) => a.editions[edition][0] - b.editions[edition][0])
+          : shuffle(questions);
+        const list = ordered.slice(0, count === 'all' ? questions.length : count);
+        quiz({ mode, list, timer: isExam && timer, edition });
       };
     };
     render();
   }
 
   // ---------- quiz ----------
-  function quiz({ mode, list, timer, repeatList = list }) {
+  function quiz({ mode, list, timer, repeatList = list, edition = '' }) {
     const isExam = mode === 'exam';
     const state = { i: 0, results: [], started: Date.now() };
     let tick = null, answered = false, order = [], qStart = 0;
@@ -160,6 +237,7 @@
         </div>
         <div class="bar"><i style="width:${state.i / list.length * 100}%"></i></div>
         <div class="card">
+          ${edition ? `<small>КГМУ ${edition} · № ${q.editions[edition].join(', ')}</small>` : ''}
           <p class="qtext">${esc(q.q)}</p>
           ${formula(q)}
           <div class="answers">${order.map((k, n) => `<button class="ans" data-i="${n}" data-k="${k}"><span class="k">${n + 1}</span><span>${esc(q.a[k])}</span></button>`).join('')}</div>
@@ -168,7 +246,7 @@
             <button class="btn ghost" id="quit">Завершить</button>
             <button class="btn" id="next" disabled>${state.i + 1 < list.length ? 'Дальше →' : 'Результат'}</button>
           </div>
-          <div class="hint">Клавиши 1–5 — выбрать ответ, Enter — дальше. Нажмите на формулу, чтобы увеличить.</div>
+          <div class="hint">Клавиши 1–${order.length} — выбрать ответ, Enter — дальше.${q.img || q.diagram ? ' Нажмите на изображение, чтобы увеличить.' : ''}</div>
         </div></div>`;
       app.querySelectorAll('.ans').forEach(b => b.onclick = () => choose(+b.dataset.k, b));
       document.getElementById('quit').onclick = () => finish(true);
@@ -205,6 +283,12 @@
       const feedback = document.getElementById('fb');
       feedback.classList.add(ok ? 'ok' : 'bad');
       feedback.textContent = ok ? 'Верно!' : 'Неверно. Правильный ответ: ' + q.a[q.c];
+      if (q.explanation) {
+        const explanation = document.createElement('p');
+        explanation.className = 'explanation';
+        explanation.textContent = q.explanation + (q.source ? ' · ' + q.source : '');
+        feedback.appendChild(explanation);
+      }
 
       const known = learned();
       const mset = mistakes();
@@ -215,7 +299,7 @@
         known.delete(q.id);
         mset.add(q.id);
       }
-      store.set('mf_learned', [...known]);
+      store.set(studyKey('learned'), [...known]);
       saveMistakes(mset);
       document.getElementById('study-progress').innerHTML = progress(known.size);
       nextButton.focus({ preventScroll: true });
@@ -235,7 +319,10 @@
         res.forEach(r => r.ok ? mset.delete(r.id) : mset.add(r.id));
         saveMistakes(mset);
       }
-      if (!res.length) { location.hash = ''; home(); return; }
+      if (!res.length) {
+        location.hash = subject ? '#/' + subject : '';
+        return;
+      }
       results({ mode, list, repeatList, res, early, total: (Date.now() - state.started) / 1000 });
     }
 
@@ -258,12 +345,12 @@
     const scored = isExam ? list.length : asked;
     const p = pct(right, scored);
     const g = grade(p);
-    if (isExam && !early) { const best = store.get('mf_best', null); if (best == null || p > best) store.set('mf_best', p); }
+    if (isExam && !early) { const best = store.get(studyKey('best'), null); if (best == null || p > best) store.set(studyKey('best'), p); }
     const wrong = res.filter(r => !r.ok);
     screen(`
       <div class="card result">
         <div class="ring" style="--p:${p}"><div>${p}%</div></div>
-        ${isExam ? `<div class="verdict ${g.pass ? 'pass' : 'fail'}">${g.text}</div>` : `<h2>Заучивание завершено</h2>${progress(learned().size)}`}
+        ${isExam ? (subject ? '<h2>Пробный экзамен завершён</h2>' : `<div class="verdict ${g.pass ? 'pass' : 'fail'}">${g.text}</div>`) : `<h2>Заучивание завершено</h2>${progress(learned().size)}`}
         <div class="kv">
           <div><b>${right} / ${scored}</b><span>правильных ответов</span></div>
           <div><b>${asked}</b><span>было задано${early ? ' (досрочно)' : ''}</span></div>
@@ -274,16 +361,17 @@
           ${isExam ? '' : `<button class="btn" id="repeat-set">Повторить этот набор (${repeatList.length})</button>`}
           <button class="btn ${isExam ? '' : 'ghost'}" id="again">${isExam ? 'Ещё раз' : 'Новый набор'}</button>
           ${wrong.length ? '<button class="btn ghost" id="redo">Повторить ошибки</button>' : ''}
-          <button class="btn ghost" data-go="home">На главную</button>
+          <button class="btn ghost" data-go="${subjectRoute()}">${subject ? 'К разделу' : 'На главную'}</button>
         </div>
       </div>
       ${wrong.length ? `<section class="review"><h3>Разбор ошибок (${wrong.length})</h3><div class="rev">
-        ${wrong.map(r => { const q = byId.get(r.id); return `<div class="card rev-item">${formula(q)}<div>
+        ${wrong.map(r => { const q = byId.get(r.id); return `<div class="card ${q.img ? 'rev-item' : ''}">${q.img ? '' : `<p class="qtext">${esc(q.q)}</p>`}${formula(q)}<div>
           <div class="right">✓ ${esc(q.a[q.c])}</div>
-          <div class="you">${r.chosen >= 0 ? '✗ Ваш ответ: ' + esc(q.a[r.chosen]) : '✗ Нет ответа (время вышло)'}</div></div></div>`; }).join('')}
+          <div class="you">${r.chosen >= 0 ? '✗ Ваш ответ: ' + esc(q.a[r.chosen]) : '✗ Нет ответа (время вышло)'}</div>
+          ${q.explanation ? `<p class="explanation">${esc(q.explanation)}${q.source ? ' · ' + esc(q.source) : ''}</p>` : ''}</div></div>`; }).join('')}
       </div></section>` : ''}`);
     document.getElementById('again').onclick = () => {
-      const target = '#/' + mode;
+      const target = '#/' + subjectRoute(mode);
       if (location.hash === target) setup(mode); else location.hash = target;
     };
     const repeatSet = document.getElementById('repeat-set');
@@ -326,8 +414,14 @@
   // ---------- router ----------
   function route() {
     const h = location.hash.replace(/^#\/?/, '');
-    if (h === 'train' || h === 'exam') setup(h);
+    const [page, action] = h.split('/');
+    subject = Object.hasOwn(subjects, page) ? page : '';
+    Q = subject ? subjects[subject].questions.filter(q => q.c !== null) : formulas;
+    byId = new Map(Q.map(q => [q.id, q]));
+    const mode = subject ? action : h;
+    if (mode === 'train' || mode === 'exam') setup(mode);
     else if (h === 'browse') browse();
+    else if (subject) preparation();
     else home();
   }
   window.addEventListener('hashchange', route);

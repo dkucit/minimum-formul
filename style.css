@@ -80,6 +80,8 @@ main{width:100%;max-width:880px;margin:0 auto;padding:8px 16px 32px;flex:1}
 .qtext{font-weight:700;font-size:17px;margin:0 0 12px}
 .formula{background:#fff;border-radius:12px;display:flex;justify-content:center;align-items:center;padding:10px;min-height:120px;cursor:zoom-in}
 .formula img{max-width:100%;max-height:320px;height:auto}
+button.formula{width:100%;border:0}
+.ans span:last-child,.qtext,.explanation{overflow-wrap:anywhere;min-width:0}
 :root[data-theme="dark"] .formula{background:#e6e7ee}
 @media (prefers-color-scheme: dark){:root:not([data-theme="light"]) .formula{background:#e6e7ee}}
 .answers{display:grid;gap:10px;margin-top:16px}
@@ -130,6 +132,14 @@ main{width:100%;max-width:880px;margin:0 auto;padding:8px 16px 32px;flex:1}
 .tile .num{color:var(--muted);font-size:12px;padding:0 4px}
 .tile.hidden-ans .name{filter:blur(7px);cursor:pointer;user-select:none}
 .empty{color:var(--muted);text-align:center;padding:40px 0}
+
+/* exam preparation */
+.prep{margin-top:24px}
+.prep h2{margin:0 0 6px}
+.prep .modes{margin-top:12px}
+.prep-field{display:block;margin-top:12px;font-weight:700}
+.prep-field .search{margin-top:4px}
+.explanation{color:var(--text);font-weight:500;margin:6px 0 0}
 
 /* zoom */
 .zoom{position:fixed;inset:0;z-index:20;background:rgba(5,6,12,.75);display:grid;place-items:center;padding:16px;cursor:zoom-out}
