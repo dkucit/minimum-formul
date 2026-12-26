@@ -4,6 +4,13 @@
   const app = document.getElementById('app');
   const LETTERS = ['1', '2', '3', '4', '5'];
   const PER_Q_SECONDS = 30;
+  function originalQuestion(q) {
+    if (!q.original) return '';
+    const options = q.original.a.map(option => '<li>' + esc(option) + '</li>').join('');
+    return '<details class="explanation"><summary>Исходное задание из методички</summary>' +
+      esc(q.original.q) + '<ol>' + options + '</ol></details>';
+  }
+
   const subjects = {
     biochemistry: {
       title: 'Биохимия',
@@ -288,6 +295,7 @@
         explanation.className = 'explanation';
         explanation.textContent = q.explanation + (q.source ? ' · ' + q.source : '');
         feedback.appendChild(explanation);
+        feedback.insertAdjacentHTML('beforeend', originalQuestion(q));
       }
 
       const known = learned();
@@ -368,7 +376,7 @@
         ${wrong.map(r => { const q = byId.get(r.id); return `<div class="card ${q.img ? 'rev-item' : ''}">${q.img ? '' : `<p class="qtext">${esc(q.q)}</p>`}${formula(q)}<div>
           <div class="right">✓ ${esc(q.a[q.c])}</div>
           <div class="you">${r.chosen >= 0 ? '✗ Ваш ответ: ' + esc(q.a[r.chosen]) : '✗ Нет ответа (время вышло)'}</div>
-          ${q.explanation ? `<p class="explanation">${esc(q.explanation)}${q.source ? ' · ' + esc(q.source) : ''}</p>` : ''}</div></div>`; }).join('')}
+          ${q.explanation ? `<p class="explanation">${esc(q.explanation)}${q.source ? ' · ' + esc(q.source) : ''}</p>` : ''}${originalQuestion(q)}</div></div>`; }).join('')}
       </div></section>` : ''}`);
     document.getElementById('again').onclick = () => {
       const target = '#/' + subjectRoute(mode);
