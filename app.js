@@ -30,7 +30,7 @@
   let subject = '';
   let Q = formulas;
   let byId = new Map();
-  const subjectRoute = (mode = '') => [subject, mode].filter(Boolean).join('/') || 'home';
+  const subjectRoute = (mode = '') => [subject, mode].filter(Boolean).join('/') || 'formulas';
 
   // ---------- storage (per-device conveniences, safe if unavailable) ----------
   const store = {
@@ -58,7 +58,6 @@
     root.dataset.theme = dark ? 'light' : 'dark';
     store.set('mf_theme', root.dataset.theme);
   });
-  document.getElementById('qcount').textContent = formulas.length;
 
   // ---------- helpers ----------
   const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -102,30 +101,47 @@
 
   // ---------- home ----------
   function home() {
-    const m = mistakes().size;
-    const best = store.get('mf_best', null);
     screen(`
-      <section class="hero">
-        <h1>Тренажёр <em>«Минимум формул»</em></h1>
-        <p>Узнайте вещество по структурной формуле. ${Q.length} ${plural(Q.length, 'вопрос', 'вопроса', 'вопросов')} из старой DOS-программы тестирования — теперь с телефона, планшета или компьютера.</p>
-        ${progress(learned().size)}
+      <section class="hero"><h1>Что хотите <em>изучать?</em></h1></section>
+      <nav class="modes" aria-label="Выбор предмета">
+        <button class="mode" data-go="formulas">
+          <span class="ic" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 2 21 7v10l-9 5-9-5V7Z M7 9l5-3m5 3v6m-5 3-5-3"/></svg></span>
+          <h2>Формулы</h2><p>Узнавайте вещества по структурным формулам.</p>
+        </button>
+        <button class="mode" data-go="biochemistry">
+          <span class="ic" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8 3h8m-6 0v7L4 19q-1 2 2 2h12q3 0 2-2l-6-9V3M8 14h8"/></svg></span>
+          <h2>Биохимия</h2><p>Решайте задания из сборников КГМУ.</p>
+        </button>
+        <button class="mode" data-go="physiology">
+          <span class="ic" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M2 12h5l3-9 4 18 3-9h5"/></svg></span>
+          <h2>Физиология</h2><p>Проходите тесты по темам и сборникам.</p>
+        </button>
+      </nav>`);
+  }
+
+  function studyStats() {
+    const m = mistakes().size;
+    const best = store.get(studyKey('best'), null);
+    return `${progress(learned().size)}
         <div class="stats">
           <div class="stat"><b>${m}</b><span>${plural(m, 'ошибка', 'ошибки', 'ошибок')} на повторение</span></div>
           <div class="stat"><b>${best == null ? '—' : best + '%'}</b><span>лучший экзамен</span></div>
-        </div>
+        </div>`;
+  }
+
+  function formulaSection() {
+    screen(`
+      <section class="hero">
+        <h1>Формулы</h1>
+        <p>Узнайте вещество по структурной формуле. Всего заданий — ${Q.length}.</p>
+        ${studyStats()}
       </section>
       <section class="modes">
         <button class="mode" data-go="train"><div class="ic">✎</div><h3>Заучивание</h3><p>Выберите ответ и сразу узнайте, верен ли он. Ошибки сохраняются для повторения.</p></button>
         <button class="mode" data-go="exam"><div class="ic">⏱</div><h3>Экзамен</h3><p>Как в программе: случайные вопросы, ${PER_Q_SECONDS} секунд на ответ, итог и зачёт в конце.</p></button>
         <button class="mode" data-go="browse"><div class="ic">⌗</div><h3>Все формулы</h3><p>Каталог с поиском и правильными ответами. Можно скрыть ответы и учить как карточки.</p></button>
       </section>
-      <section class="prep" aria-labelledby="prep-title">
-        <h2 id="prep-title">Подготовка к экзаменам</h2>
-        <div class="modes">
-          <button class="mode" data-go="biochemistry"><h3>Биохимия</h3><p>Тесты по сборникам КГМУ для стоматологов.</p></button>
-          <button class="mode" data-go="physiology"><h3>Физиология</h3><p>Тесты по темам нормальной физиологии.</p></button>
-        </div>
-      </section>`);
+      <div class="row"><button class="btn ghost" data-go="home">На главную</button></div>`);
   }
 
   // ---------- exam preparation ----------
@@ -136,7 +152,7 @@
       <section class="hero">
         <h1>${title}</h1>
         <p>${description} Всего заданий — ${Q.length + pending.length}.${pending.length ? ' С проверкой ответа — ' + Q.length + '.' : ''}</p>
-        ${progress(learned().size)}
+        ${studyStats()}
       </section>
       <section class="modes" aria-label="Режимы подготовки">
         <button class="mode" data-go="${subject}/train"><h3>Заучивание</h3><p>Объяснение после каждого ответа. Ошибки сохраняются для повторения.</p></button>
@@ -374,7 +390,7 @@
           ${isExam ? '' : `<button class="btn" id="repeat-set">Повторить этот набор (${repeatList.length})</button>`}
           <button class="btn ${isExam ? '' : 'ghost'}" id="again">${isExam ? 'Ещё раз' : 'Новый набор'}</button>
           ${wrong.length ? '<button class="btn ghost" id="redo">Повторить ошибки</button>' : ''}
-          <button class="btn ghost" data-go="${subjectRoute()}">${subject ? 'К разделу' : 'На главную'}</button>
+          <button class="btn ghost" data-go="${subjectRoute()}">К разделу</button>
         </div>
       </div>
       ${wrong.length ? `<section class="review"><h3>Разбор ошибок (${wrong.length})</h3><div class="rev">
@@ -402,7 +418,7 @@
   function browse() {
     let hide = store.get('mf_hide', false), term = '';
     screen(`
-      <section class="hero" style="padding-bottom:0"><h1>Все формулы</h1><p>Поиск по названию. Включите «Скрыть ответы», чтобы проверять себя: нажатие на размытое название покажет ответ.</p></section>
+      <section class="hero" style="padding-bottom:0"><button class="btn ghost" data-go="formulas">К разделу</button><h1>Все формулы</h1><p>Поиск по названию. Включите «Скрыть ответы», чтобы проверять себя: нажатие на размытое название покажет ответ.</p></section>
       <input class="search" id="s" type="search" placeholder="Например: цитрат, витамин, АТФ…" autocomplete="off">
       <label class="switch"><input type="checkbox" id="hide" ${hide ? 'checked' : ''}> Скрыть ответы</label>
       <div class="grid" id="grid"></div>`);
@@ -433,6 +449,7 @@
     byId = new Map(Q.map(q => [q.id, q]));
     const mode = subject ? action : h;
     if (mode === 'train' || mode === 'exam') setup(mode);
+    else if (h === 'formulas') formulaSection();
     else if (h === 'browse') browse();
     else if (subject) preparation();
     else home();
