@@ -4,6 +4,9 @@
   const app = document.getElementById('app');
   const LETTERS = ['1', '2', '3', '4', '5'];
   const PER_Q_SECONDS = 30;
+  const editionLabel = year => year === 'extra' ? 'Авторские вопросы'
+    : year === '2023' ? 'Письменное тестирование 2023' : 'КГМУ ' + year;
+
   function originalQuestion(q) {
     if (!q.original) return '';
     const options = q.original.a.map(option => '<li>' + esc(option) + '</li>').join('');
@@ -19,7 +22,7 @@
     },
     physiology: {
       title: 'Физиология',
-      description: 'Учебные тесты по нормальной физиологии, включая темы курса для стоматологов.',
+      description: '686 заданий из двух сборников и 50 дополнительных вопросов. Повторы объединены. В режиме заучивания можно выбрать сборник. Ответы учебные.',
       questions: window.PHYSIOLOGY_QUESTIONS || []
     }
   };
@@ -164,7 +167,8 @@
     let source = isExam || !sources[0].questions.length ? 1 : 0;
     let count = isExam ? 10 : 20, timer = true, topic = '', edition = '';
     const counts = subject ? [10, 20, 30, 'all'] : isExam ? [10, 20, 30, 50, 'all'] : [20, 50, 100, 'all'];
-    const editions = subject === 'biochemistry' && !isExam ? ['2012', '2011', '2009'] : [];
+    const editions = isExam ? [] : subject === 'physiology' ? ['2020', '2023', 'extra']
+      : subject === 'biochemistry' ? ['2012', '2011', '2009'] : [];
     const render = () => {
       const byEdition = q => !edition || q.editions[edition];
       const topics = [...new Set(Q.filter(byEdition).map(q => q.topic).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'ru'));
@@ -182,7 +186,7 @@
               ${sources.map((item, i) => `<button class="chip" data-src="${i}" aria-pressed="${source === i}" ${pools[i].length ? '' : 'disabled'}>${item.label} (${pools[i].length})</button>`).join('')}
             </div>`}
           ${editions.length ? `<label class="prep-field">Порядок вопросов<select class="search" id="quiz-edition">
-            <option value="">Случайный</option>${editions.map(year => `<option value="${year}" ${year === edition ? 'selected' : ''}>По сборнику КГМУ ${year} года</option>`).join('')}
+            <option value="">Случайный</option>${editions.map(year => `<option value="${year}" ${year === edition ? 'selected' : ''}>${editionLabel(year)}</option>`).join('')}
           </select></label>` : ''}
           ${topics.length ? `<label class="prep-field">Тема<select class="search" id="quiz-topic">
             <option value="">Все темы</option>${topics.map(item => `<option ${item === topic ? 'selected' : ''}>${esc(item)}</option>`).join('')}
@@ -244,7 +248,7 @@
         </div>
         <div class="bar"><i style="width:${state.i / list.length * 100}%"></i></div>
         <div class="card">
-          ${edition ? `<small>КГМУ ${edition} · № ${q.editions[edition].join(', ')}</small>` : ''}
+          ${edition ? `<small>${editionLabel(edition)} · № ${q.editions[edition].join(', ')}</small>` : ''}
           <p class="qtext">${esc(q.q)}</p>
           ${formula(q)}
           <div class="answers">${order.map((k, n) => `<button class="ans" data-i="${n}" data-k="${k}"><span class="k">${n + 1}</span><span>${esc(q.a[k])}</span></button>`).join('')}</div>
@@ -290,10 +294,10 @@
       const feedback = document.getElementById('fb');
       feedback.classList.add(ok ? 'ok' : 'bad');
       feedback.textContent = ok ? 'Верно!' : 'Неверно. Правильный ответ: ' + q.a[q.c];
-      if (q.explanation) {
+      if (q.explanation || q.source) {
         const explanation = document.createElement('p');
         explanation.className = 'explanation';
-        explanation.textContent = q.explanation + (q.source ? ' · ' + q.source : '');
+        explanation.textContent = [q.explanation, q.source].filter(Boolean).join(' · ');
         feedback.appendChild(explanation);
         feedback.insertAdjacentHTML('beforeend', originalQuestion(q));
       }
@@ -376,7 +380,7 @@
         ${wrong.map(r => { const q = byId.get(r.id); return `<div class="card ${q.img ? 'rev-item' : ''}">${q.img ? '' : `<p class="qtext">${esc(q.q)}</p>`}${formula(q)}<div>
           <div class="right">✓ ${esc(q.a[q.c])}</div>
           <div class="you">${r.chosen >= 0 ? '✗ Ваш ответ: ' + esc(q.a[r.chosen]) : '✗ Нет ответа (время вышло)'}</div>
-          ${q.explanation ? `<p class="explanation">${esc(q.explanation)}${q.source ? ' · ' + esc(q.source) : ''}</p>` : ''}${originalQuestion(q)}</div></div>`; }).join('')}
+          ${q.explanation || q.source ? `<p class="explanation">${esc([q.explanation, q.source].filter(Boolean).join(' · '))}</p>` : ''}${originalQuestion(q)}</div></div>`; }).join('')}
       </div></section>` : ''}`);
     document.getElementById('again').onclick = () => {
       const target = '#/' + subjectRoute(mode);
