@@ -4,7 +4,8 @@
   const app = document.getElementById('app');
   const LETTERS = ['1', '2', '3', '4', '5'];
   const PER_Q_SECONDS = 30;
-  const editionLabel = year => year === 'extra' ? 'Авторские вопросы'
+  const editionLabel = year => year === 'otp' ? 'Online Test Pad · новые вопросы'
+    : year === 'extra' ? 'Авторские вопросы'
     : year === '2023' ? 'Письменное тестирование 2023' : 'КГМУ ' + year;
 
   function originalQuestion(q) {
@@ -22,7 +23,7 @@
     },
     physiology: {
       title: 'Физиология',
-      description: '686 заданий из двух сборников и 50 дополнительных вопросов. Повторы объединены. В режиме заучивания можно выбрать сборник. Ответы учебные.',
+      description: '686 заданий из двух сборников, 20 из Online Test Pad и 50 дополнительных вопросов. Повторы объединены. В режиме заучивания можно выбрать сборник. Ответы учебные.',
       questions: window.PHYSIOLOGY_QUESTIONS || []
     }
   };
@@ -167,7 +168,7 @@
     let source = isExam || !sources[0].questions.length ? 1 : 0;
     let count = isExam ? 10 : 20, timer = true, topic = '', edition = '';
     const counts = subject ? [10, 20, 30, 'all'] : isExam ? [10, 20, 30, 50, 'all'] : [20, 50, 100, 'all'];
-    const editions = isExam ? [] : subject === 'physiology' ? ['2020', '2023', 'extra']
+    const editions = isExam ? [] : subject === 'physiology' ? ['2020', '2023', 'otp', 'extra']
       : subject === 'biochemistry' ? ['2012', '2011', '2009'] : [];
     const render = () => {
       const byEdition = q => !edition || q.editions[edition];
